@@ -1,0 +1,76 @@
+"""Gaussian Mixture Model based regime detector."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import pandas as pd
+from sklearn.mixture import GaussianMixture
+
+
+@dataclass
+class GMMRegimeDetector:
+    """Detect market regimes using rolling features and GMM."""
+
+    window: int = 40
+    n_components: int = 2
+    n_init: int = 20
+    random_state: int = 42
+    model: GaussianMixture = field(init=False)
+    crisis_component_: int = field(init=False, default=0)
+    feature_columns_: list[str] = field(init=False, default_factory=lambda: ["vol", "mean_ret", "mean_corr"])
+
+    def __post_init__(self) -> None:
+        """Initialize GMM model."""
+        self.model = GaussianMixture(
+            n_components=self.n_components,
+            n_init=self.n_init,
+            random_state=self.random_state,
+        )
+
+    def _build_features(self, returns: pd.DataFrame) -> pd.DataFrame:
+        """Build rolling feature dataframe for regime classification."""
+        rolling_vol = returns.std(axis=1).rolling(self.window).mean()
+        rolling_mean_ret = returns.mean(axis=1).rolling(self.window).mean()
+        rolling_mean_corr = (
+            returns.rolling(self.window)
+            .corr()
+            .groupby(level=0)
+            .mean()
+            .mean(axis=1)
+        )
+        features = pd.DataFrame(
+            {
+                "vol": rolling_vol,
+                "mean_ret": rolling_mean_ret,
+                "mean_corr": rolling_mean_corr,
+            },
+            index=returns.index,
+        ).dropna()
+        return features
+
+    def fit(self, returns: pd.DataFrame) -> None:
+        """Fit the GMM and infer crisis component.
+
+        Args:
+            returns: Asset return matrix.
+        """
+        features = self._build_features(returns)
+        self.model.fit(features.values)
+        means = self.model.means_
+        vol_idx = self.feature_columns_.index("vol")
+        self.crisis_component_ = int(means[:, vol_idx].argmax())
+
+    def crisis_probability(self, returns: pd.DataFrame) -> pd.Series:
+        """Estimate crisis probability time series.
+
+        Args:
+            returns: Asset return matrix.
+
+        Returns:
+            Crisis probability indexed by date.
+        """
+        features = self._build_features(returns)
+        probs = self.model.predict_proba(features.values)
+        p_crisis = probs[:, self.crisis_component_]
+        return pd.Series(p_crisis, index=features.index, name="p_crisis")

@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 from matplotlib.patches import Ellipse
 
+from gmm_hrp.models.bayesian_gmm_detector import BayesianGMMRegimeDetector
 from gmm_hrp.models.gmm_detector import GMMRegimeDetector
 
 
@@ -40,28 +41,36 @@ def plot_synthetic_experiment(
     p_crisis: pd.Series,
     shock_start: pd.Timestamp,
     shock_end: pd.Timestamp,
+    ew_ret: pd.Series | None = None,
+    crisis_thr: float = 0.55,
     save_path: str | None = "figures/synthetic_experiment.png",
 ) -> None:
     """Plot cumulative returns, volatility, and regime probability."""
     fig, axes = plt.subplots(3, 1, figsize=(12, 12), sharex=True)
     common_idx = hrp_ret.index.intersection(gmm_ret.index)
+    if ew_ret is not None:
+        common_idx = common_idx.intersection(ew_ret.index)
     h = hrp_ret.loc[common_idx]
     g = gmm_ret.loc[common_idx]
 
     axes[0].plot((1.0 + h).cumprod(), label="HRP")
     axes[0].plot((1.0 + g).cumprod(), label="GMM-HRP")
+    if ew_ret is not None:
+        axes[0].plot((1.0 + ew_ret.loc[common_idx]).cumprod(), label="1/N", linestyle="--", alpha=0.85)
     axes[0].axvspan(shock_start, shock_end, color="red", alpha=0.15, label="Shock Window")
     axes[0].set_title("Synthetic: Cumulative Returns")
     axes[0].legend()
 
     axes[1].plot(_rolling_vol(h), label="HRP vol")
     axes[1].plot(_rolling_vol(g), label="GMM-HRP vol")
+    if ew_ret is not None:
+        axes[1].plot(_rolling_vol(ew_ret.loc[common_idx]), label="1/N vol", linestyle="--", alpha=0.85)
     axes[1].axvspan(shock_start, shock_end, color="red", alpha=0.15)
     axes[1].set_title("Rolling Volatility (21d, annualized)")
     axes[1].legend()
 
     axes[2].plot(p_crisis, color="purple", label="P(Crisis)")
-    axes[2].axhline(0.55, color="black", linestyle="--", linewidth=1.0, label="Crisis Threshold")
+    axes[2].axhline(crisis_thr, color="black", linestyle="--", linewidth=1.0, label="Crisis Threshold")
     axes[2].axvspan(shock_start, shock_end, color="red", alpha=0.15)
     axes[2].set_title("Regime Probability")
     axes[2].legend()
@@ -75,16 +84,22 @@ def plot_market_experiment(
     gmm_ret: pd.Series,
     p_crisis: pd.Series,
     crisis_periods: list[tuple[pd.Timestamp, pd.Timestamp]],
+    ew_ret: pd.Series | None = None,
+    crisis_thr: float = 0.55,
     save_path: str | None = "figures/market_experiment.png",
 ) -> None:
     """Plot cumulative returns, drawdown, and regime probability for market data."""
     fig, axes = plt.subplots(3, 1, figsize=(12, 12), sharex=True)
     common_idx = hrp_ret.index.intersection(gmm_ret.index)
+    if ew_ret is not None:
+        common_idx = common_idx.intersection(ew_ret.index)
     h = hrp_ret.loc[common_idx]
     g = gmm_ret.loc[common_idx]
 
     axes[0].plot((1.0 + h).cumprod(), label="HRP")
     axes[0].plot((1.0 + g).cumprod(), label="GMM-HRP")
+    if ew_ret is not None:
+        axes[0].plot((1.0 + ew_ret.loc[common_idx]).cumprod(), label="1/N", linestyle="--", alpha=0.85)
     for start, end in crisis_periods:
         axes[0].axvspan(start, end, color="red", alpha=0.12)
     axes[0].set_title("Market: Cumulative Returns")
@@ -92,13 +107,15 @@ def plot_market_experiment(
 
     axes[1].plot(_drawdown(h), label="HRP DD")
     axes[1].plot(_drawdown(g), label="GMM-HRP DD")
+    if ew_ret is not None:
+        axes[1].plot(_drawdown(ew_ret.loc[common_idx]), label="1/N DD", linestyle="--", alpha=0.85)
     for start, end in crisis_periods:
         axes[1].axvspan(start, end, color="red", alpha=0.12)
     axes[1].set_title("Drawdown Curve")
     axes[1].legend()
 
     axes[2].plot(p_crisis, color="purple", label="P(Crisis)")
-    axes[2].axhline(0.55, color="black", linestyle="--", linewidth=1.0, label="Crisis Threshold")
+    axes[2].axhline(crisis_thr, color="black", linestyle="--", linewidth=1.0, label="Crisis Threshold")
     for start, end in crisis_periods:
         axes[2].axvspan(start, end, color="red", alpha=0.12)
     axes[2].set_title("Regime Probability")
@@ -122,7 +139,7 @@ def _plot_gmm_ellipses(ax: plt.Axes, means: np.ndarray, covariances: np.ndarray)
 
 def plot_gmm_clusters(
     returns: pd.DataFrame,
-    gmm_detector: GMMRegimeDetector,
+    gmm_detector: GMMRegimeDetector | BayesianGMMRegimeDetector,
     save_path: str | None = "figures/gmm_clusters.png",
 ) -> None:
     """Plot 2D GMM clustering in (rolling vol, rolling return) space."""

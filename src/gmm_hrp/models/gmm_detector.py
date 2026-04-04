@@ -74,3 +74,19 @@ class GMMRegimeDetector:
         probs = self.model.predict_proba(features.values)
         p_crisis = probs[:, self.crisis_component_]
         return pd.Series(p_crisis, index=features.index, name="p_crisis")
+
+    def predict_crisis_prob_last_row(self, returns: pd.DataFrame) -> float:
+        """Crisis probability for the last row using the current fitted model.
+
+        Args:
+            returns: Asset returns up to and including the target day.
+
+        Returns:
+            P(crisis) for the last available feature row, or NaN if missing.
+        """
+        features = self._build_features(returns)
+        if features.empty:
+            return float("nan")
+        last = features.iloc[[-1]]
+        probs = self.model.predict_proba(last.values)
+        return float(probs[0, self.crisis_component_])

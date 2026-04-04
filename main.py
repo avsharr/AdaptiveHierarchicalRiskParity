@@ -47,6 +47,11 @@ def parse_args() -> argparse.Namespace:
         default=42,
         help="Random seed used in synthetic generation and GMM initialization.",
     )
+    parser.add_argument(
+        "--legacy-hrp",
+        action="store_true",
+        help="Disable institutional adaptive layers (EM-GMM + diagonal shrink + vanilla HRP).",
+    )
     return parser.parse_args()
 
 
@@ -54,15 +59,27 @@ def main() -> None:
     """Execute selected experiment from CLI."""
     args = parse_args()
     if args.experiment == "synthetic":
-        table = run_synthetic_experiment(save_figures=args.save_figures, seed=args.seed)
+        table = run_synthetic_experiment(
+            save_figures=args.save_figures,
+            seed=args.seed,
+            adaptive_layers=not args.legacy_hrp,
+        )
         print("\nSynthetic Experiment\n")
         print(table.round(4).to_string())
     elif args.experiment == "market":
-        table = run_market_experiment(save_figures=args.save_figures, seed=args.seed)
+        table = run_market_experiment(
+            save_figures=args.save_figures,
+            seed=args.seed,
+            adaptive_layers=not args.legacy_hrp,
+        )
         print("\nMarket Experiment\n")
         print(table.round(4).to_string())
     else:
-        results = run_all_experiments(save_figures=args.save_figures, seed=args.seed)
+        results = run_all_experiments(
+            save_figures=args.save_figures,
+            seed=args.seed,
+            adaptive_layers=not args.legacy_hrp,
+        )
         for name, table in results.items():
             print(f"\n{name.title()} Experiment\n")
             print(table.round(4).to_string())

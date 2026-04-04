@@ -14,8 +14,16 @@ from scripts.run_market import run_market_experiment
 from scripts.run_synthetic import run_synthetic_experiment
 
 
-def run_all_experiments(save_figures: bool = True, seed: int = 42) -> dict[str, pd.DataFrame]:
+def run_all_experiments(
+    save_figures: bool = True,
+    seed: int = 42,
+    adaptive_layers: bool = True,
+) -> dict[str, pd.DataFrame]:
     """Run all configured experiments."""
-    synthetic_table = run_synthetic_experiment(save_figures=save_figures, seed=seed)
-    market_table = run_market_experiment(save_figures=save_figures, seed=seed)
+    synthetic_table = run_synthetic_experiment(
+        save_figures=save_figures, seed=seed, adaptive_layers=adaptive_layers
+    )
+    market_table = run_market_experiment(
+        save_figures=save_figures, seed=seed, adaptive_layers=adaptive_layers
+    )
     return {"synthetic": synthetic_table, "market": market_table}

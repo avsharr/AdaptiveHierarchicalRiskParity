@@ -6,5 +6,6 @@ __pycache__/
 .DS_Store
 .venv/
 venv/
-figures/*.png
-data/*.csv
+
+# Figures and CSV outputs are tracked so README images and summary tables ship with the repo.
+# To ignore large one-off exports locally, use: git update-index --assume-unchanged <path>

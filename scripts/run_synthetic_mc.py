@@ -8,11 +8,15 @@ from pathlib import Path
 
 import pandas as pd
 
-SRC_PATH = Path(__file__).resolve().parents[1] / "src"
-if str(SRC_PATH) not in sys.path:
-    sys.path.insert(0, str(SRC_PATH))
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+SRC_PATH = PROJECT_ROOT / "src"
+for p in (str(SRC_PATH), str(PROJECT_ROOT)):
+    if p not in sys.path:
+        sys.path.insert(0, p)
 
-from run_synthetic import run_synthetic_experiment
+from gmm_hrp.data.synthetic import synthetic_shock_window
+
+from scripts.run_synthetic import run_synthetic_experiment
 
 
 def _row_from_table(table: pd.DataFrame, prefix: str, label: str) -> dict[str, float]:
@@ -47,8 +51,19 @@ def run_synthetic_monte_carlo(
 
     rows: list[dict[str, float]] = []
     for seed in range(start_seed, end_seed + 1):
-        table = run_synthetic_experiment(save_figures=False, seed=seed)
-        row: dict[str, float] = {"seed": float(seed)}
+        ss, se = synthetic_shock_window(seed)
+        table = run_synthetic_experiment(
+            save_figures=False,
+            seed=seed,
+            shock_start=ss,
+            shock_end=se,
+        )
+        row: dict[str, float] = {
+            "seed": float(seed),
+            "shock_start": float(ss),
+            "shock_end": float(se),
+            "shock_length": float(se - ss + 1),
+        }
         row.update(_row_from_table(table, "hrp", "HRP"))
         row.update(_row_from_table(table, "gmm", "GMM-HRP"))
         row.update(_row_from_table(table, "en", "1/N"))
@@ -115,6 +130,19 @@ def run_synthetic_monte_carlo(
 
     summary = pd.DataFrame(summary_rows)
 
+    n_expected = end_seed - start_seed + 1
+    if len(per_seed) != n_expected:
+        raise RuntimeError(
+            "per_seed row count %d != expected %d seeds" % (len(per_seed), n_expected)
+        )
+    if per_seed["shock_start"].nunique() <= 1 and n_expected > 1:
+        raise RuntimeError("shock_start must vary across seeds for MC (got constant)")
+    if per_seed["shock_length"].nunique() <= 1 and n_expected > 1:
+        raise RuntimeError("shock_length must vary across seeds for MC (got constant)")
+    for col in ("gmm_sharpe", "hrp_sharpe"):
+        if col in per_seed.columns and per_seed[col].nunique() <= 1 and n_expected > 1:
+            raise RuntimeError("per_seed column %r has no variation across seeds" % col)
+
     if save_csv:
         out = Path(output_path)
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -147,6 +175,16 @@ if __name__ == "__main__":
         save_csv=not args.no_save,
         output_path=args.output,
     )
+    print(
+        "\nShock window by seed: start in [%d, %d], length in [%d, %d] (min/max over seeds)\n"
+        % (
+            int(seeds_table["shock_start"].min()),
+            int(seeds_table["shock_start"].max()),
+            int(seeds_table["shock_length"].min()),
+            int(seeds_table["shock_length"].max()),
+        )
+    )
+    print("Per-seed rows: %d (expect %d)\n" % (len(seeds_table), args.end_seed - args.start_seed + 1))
     print("\nPer-seed results (head):\n")
     print(seeds_table.head().round(4).to_string(index=False))
     print("\nAggregate summary:\n")

@@ -52,17 +52,27 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Disable institutional adaptive layers (EM-GMM + diagonal shrink + vanilla HRP).",
     )
+    parser.add_argument(
+        "--minimal-crisis-hrp",
+        action="store_true",
+        help=(
+            "Adaptive mode only: in hysteresis crisis use classic HRP on shrunk covariance "
+            "(ablation — no tail-dependence / CVaR bisection)."
+        ),
+    )
     return parser.parse_args()
 
 
 def main() -> None:
     """Execute selected experiment from CLI."""
     args = parse_args()
+    inst_crisis = not args.minimal_crisis_hrp
     if args.experiment == "synthetic":
         table = run_synthetic_experiment(
             save_figures=args.save_figures,
             seed=args.seed,
             adaptive_layers=not args.legacy_hrp,
+            institutional_crisis=inst_crisis,
         )
         print("\nSynthetic Experiment\n")
         print(table.round(4).to_string())
@@ -71,6 +81,7 @@ def main() -> None:
             save_figures=args.save_figures,
             seed=args.seed,
             adaptive_layers=not args.legacy_hrp,
+            institutional_crisis=inst_crisis,
         )
         print("\nMarket Experiment\n")
         print(table.round(4).to_string())
@@ -79,6 +90,7 @@ def main() -> None:
             save_figures=args.save_figures,
             seed=args.seed,
             adaptive_layers=not args.legacy_hrp,
+            institutional_crisis=inst_crisis,
         )
         for name, table in results.items():
             print(f"\n{name.title()} Experiment\n")

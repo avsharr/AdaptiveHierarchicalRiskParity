@@ -127,3 +127,66 @@ def bootstrap_paired_sharpe_difference(
         "p_b_sharpe_gt_a": prop_positive,
         "n_obs": float(n),
     }
+
+
+def bootstrap_sharpe_comparison_multi(
+    aligned: pd.DataFrame,
+    n_bootstrap: int,
+    random_state: int,
+    confidence_level: float = 0.95,
+    block_size: int = 21,
+) -> pd.DataFrame:
+    """Block-bootstrap Sharpe for each strategy pair; includes P(HRP Sharpe ≥ GMM Sharpe).
+
+    Args:
+        aligned: Columns include at least ``HRP`` and ``GMM-HRP`` (and optionally ``1/N``).
+        n_bootstrap: Number of replications.
+        random_state: RNG seed.
+        confidence_level: Two-sided CI for Sharpe(GMM) − Sharpe(ref).
+        block_size: Circular block length (use >1 for serial dependence).
+
+    Returns:
+        One row per comparison with point Sharpe diff, CI, and one-sided competition p-values.
+    """
+    df = aligned.dropna()
+    if len(df) < 5:
+        raise ValueError("Need enough overlapping observations for bootstrap")
+    n = len(df)
+    rng = np.random.default_rng(random_state)
+    pairs: list[tuple[str, str, str]] = [
+        ("HRP", "GMM-HRP", "GMM-HRP vs HRP"),
+    ]
+    if "1/N" in df.columns:
+        pairs.append(("1/N", "GMM-HRP", "GMM-HRP vs 1/N"))
+
+    rows: list[dict[str, float | str]] = []
+    for ref, adv, label in pairs:
+        a_arr = df[ref].values.astype(float)
+        b_arr = df[adv].values.astype(float)
+        sa_pt = sharpe_ratio(pd.Series(a_arr))
+        sb_pt = sharpe_ratio(pd.Series(b_arr))
+        diff_point = float(sb_pt - sa_pt)
+        diffs = np.empty(n_bootstrap, dtype=float)
+        hrp_beats = np.empty(n_bootstrap, dtype=float)
+        for b in range(n_bootstrap):
+            ix = _circular_block_bootstrap_indices(n, block_size, rng)
+            sa = sharpe_ratio(pd.Series(a_arr[ix]))
+            sb = sharpe_ratio(pd.Series(b_arr[ix]))
+            diffs[b] = float(sb - sa)
+            hrp_beats[b] = 1.0 if sa >= sb else 0.0
+        alpha = (1.0 - confidence_level) / 2.0
+        rows.append(
+            {
+                "comparison": label,
+                "sharpe_ref_point": float(sa_pt),
+                "sharpe_adv_point": float(sb_pt),
+                "sharpe_diff_point": diff_point,
+                "sharpe_diff_ci_low": float(np.quantile(diffs, alpha)),
+                "sharpe_diff_ci_high": float(np.quantile(diffs, 1.0 - alpha)),
+                "mean_bootstrap_diff": float(np.mean(diffs)),
+                "p_ref_sharpe_ge_adv": float(np.mean(hrp_beats)),
+                "n_obs": float(n),
+                "block_size": float(block_size),
+            }
+        )
+    return pd.DataFrame(rows)

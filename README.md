@@ -10,6 +10,14 @@ GMM-HRP extends HRP with an unsupervised regime detector (Gaussian Mixture Model
 
 The default **institutional adaptive stack** (see `src/gmm_hrp/models/`) adds: variational Bayesian GMM (Dirichlet-process prior, ELBO), causal Kalman smoothing on crisis probability, Schmitt-trigger hysteresis, Ledoit–Wolf/OAS covariance shrinkage scaled by crisis intensity, lower-tail-dependence clustering, and CVaR-based recursive bisection (tail-risk parity proxy). Benchmark HRP remains vanilla López de Prado. Disable with `python main.py ... --legacy-hrp`.
 
+**Risk scaling** from smoothed crisis probability is applied **only while hysteresis marks an active crisis**; in calm periods GMM-HRP weights match the benchmark construction at full scale. In crisis, covariance shrink intensity is floored (`crisis_cov_intensity_floor`) so defensive blending stays strong even when smoothed \(p\) has already declined—aiming for a clearer Max DD gap vs plain HRP. Hysteresis and Kalman defaults favour **earlier crisis entry** and **faster exit** to reduce lag. For an ablation without tail-dependence / CVaR in crisis (classic HRP on the shrunk covariance only), use `python main.py ... --minimal-crisis-hrp`.
+
+Synthetic and market runs print **mean half-L1 turnover** per rebalance for GMM-HRP and a **conditional Sharpe** table (crisis vs calm days). On a single historical path, prefer **block bootstrap** (see `scripts/run_market.py`) over many random seeds for Sharpe inference.
+
+**GMM inputs** include rolling cross-sectional volatility, mean return, mean correlation, **rolling EW drawdown** (`roll_dd`), and **EW synthetic price vs a long MA** (`px_vs_ma`, default 200-day) to separate volatile bull from volatile bear. The rolling feature window `gmm_lookback` defaults to 21 sessions; **`gmm_fit_history_bdays`** (default 378) limits training to the last N feature rows so old crises do not dominate the mixture. Bayesian GMM uses `max_iter`≈1000, `reg_covar`≈1e-4, and **multiple random restarts** (`n_init`). Optional **VIX** can be merged later by extending the loader and `_build_features`.
+
+**`GMMHRP`** exposes `gmm_weight_blend`, `vol_calm_gate`, `gmm_max_iter` / `gmm_reg_covar` / `gmm_n_init`, and `gmm_trend_ma_window`.
+
 The backtest refits the regime model on a **walk-forward** schedule (past data only, every `gmm_refit_freq_bdays` trading days by default ≈ three months). Results are reported alongside an **equal-weight (1/N)** benchmark.
 
 ## Project Structure

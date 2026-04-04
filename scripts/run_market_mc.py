@@ -8,13 +8,15 @@ from pathlib import Path
 
 import pandas as pd
 
-SRC_PATH = Path(__file__).resolve().parents[1] / "src"
-if str(SRC_PATH) not in sys.path:
-    sys.path.insert(0, str(SRC_PATH))
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+SRC_PATH = PROJECT_ROOT / "src"
+for p in (str(SRC_PATH), str(PROJECT_ROOT)):
+    if p not in sys.path:
+        sys.path.insert(0, p)
 
 from gmm_hrp.data.market import load_market_data
 
-from run_market import run_market_backtest_table
+from scripts.run_market import run_market_backtest_table
 
 
 def _row_from_table(table: pd.DataFrame, prefix: str, label: str) -> dict[str, float]:
@@ -74,6 +76,12 @@ def run_market_monte_carlo(
         rows.append(row)
 
     per_seed = pd.DataFrame(rows)
+    if per_seed["gmm_sharpe"].std() < 1e-9 and n_seeds > 1:
+        print(
+            "\nWarning: GMM-HRP Sharpe is identical across seeds on this fixed path; "
+            "use scripts/run_market.py (block bootstrap) for inference, not seed MC.\n",
+            flush=True,
+        )
     summary_rows: list[dict[str, float | str]] = []
 
     def add_metric_block(col_hrp: str, col_gmm: str, col_en: str, label: str) -> None:

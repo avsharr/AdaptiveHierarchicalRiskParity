@@ -20,6 +20,30 @@ def _block_corr_matrix(
     return corr
 
 
+def synthetic_shock_window(
+    seed: int,
+    n_days: int = 1200,
+    min_start: int = 450,
+    min_tail_after_shock: int = 50,
+    shock_len_min: int = 70,
+    shock_len_max: int = 150,
+) -> tuple[int, int]:
+    """Pseudo-random shock interval [start, end] inclusive, reproducible per ``seed``.
+
+    Ensures varied Monte Carlo paths across seeds (FIX 7).
+    """
+    rng = np.random.default_rng(seed)
+    length = int(rng.integers(shock_len_min, shock_len_max + 1))
+    hi = n_days - length - min_tail_after_shock
+    if hi <= min_start:
+        start = min_start
+        end = min(start + length - 1, n_days - 1)
+        return start, end
+    start = int(rng.integers(min_start, hi + 1))
+    end = start + length - 1
+    return start, end
+
+
 def generate_synthetic_returns(
     n_assets: int = 8,
     n_days: int = 1200,

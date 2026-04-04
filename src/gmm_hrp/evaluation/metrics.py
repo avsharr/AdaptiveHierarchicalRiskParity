@@ -49,6 +49,28 @@ def calmar_ratio(returns: pd.Series) -> float:
     return annualized_return(returns) / mdd
 
 
+def conditional_sharpe_table(
+    hrp_ret: pd.Series,
+    gmm_ret: pd.Series,
+    ew_ret: pd.Series,
+    crisis_mask: pd.Series,
+) -> pd.DataFrame:
+    """Annualized Sharpe on crisis vs calm days (``crisis_mask`` = hysteresis active)."""
+    df = pd.concat([hrp_ret, gmm_ret, ew_ret], axis=1).dropna()
+    df.columns = ["HRP", "GMM-HRP", "1/N"]
+    m = crisis_mask.reindex(df.index).fillna(False).astype(bool)
+    rows: dict[str, dict[str, float]] = {}
+    for label, mask in (("crisis (hysteresis)", m), ("calm", ~m)):
+        sub = df.loc[mask]
+        rows[label] = {
+            "HRP": sharpe_ratio(sub["HRP"]),
+            "GMM-HRP": sharpe_ratio(sub["GMM-HRP"]),
+            "1/N": sharpe_ratio(sub["1/N"]),
+            "n_days": float(len(sub)),
+        }
+    return pd.DataFrame(rows).T
+
+
 def performance_table(series_dict: dict[str, pd.Series]) -> pd.DataFrame:
     """Create comparative performance table.
 

@@ -22,7 +22,7 @@ def run_market_single_path_backtest(seed: int = 42) -> tuple[pd.DataFrame, pd.Da
     """Load market returns, run backtest, return aligned series and point metrics."""
     returns = load_market_data()
     model = GMMHRP(random_state=seed)
-    hrp_ret, gmm_ret, ew_ret, _p_crisis = model.backtest(returns)
+    hrp_ret, gmm_ret, ew_ret, _p_crisis, _crisis_mask = model.backtest(returns)
     aligned = pd.concat(
         [
             hrp_ret.rename("HRP"),

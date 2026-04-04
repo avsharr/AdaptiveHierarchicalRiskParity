@@ -30,7 +30,7 @@ def run_single_path_backtest(
         shock_end=shock_end_idx,
     )
     model = GMMHRP(random_state=seed)
-    hrp_ret, gmm_ret, ew_ret, _p_crisis = model.backtest(returns)
+    hrp_ret, gmm_ret, ew_ret, _p_crisis, _crisis_mask = model.backtest(returns)
     aligned = pd.concat(
         [
             hrp_ret.rename("HRP"),

@@ -11,7 +11,7 @@
 
 *Adaptive HRP (López de Prado, 2016) + unsupervised regime detection (Bayesian GMM, Kalman, hysteresis).*
 
-[Key results](#key-results) · [Architecture](#architecture) · [Figures](#figures) · [Install](#installation) · [Run](#how-to-run)
+[Key results](#key-results) · [Architecture](#architecture) · [Figures](#figures) · [Install](#installation) · [Run](#how-to-run) · [**Full methodology (EN)**](docs/METHODOLOGY_RU.md)
 
 </div>
 
@@ -31,9 +31,9 @@ This project implements an **adaptive Hierarchical Risk Parity (HRP)** stack. Cl
 
 | Metric | HRP (baseline) | **GMM-HRP (ours)** | 1/N (benchmark) |
 |:--|--:|--:|--:|
-| Ann. Return | 4.46% | 4.39% | 6.63% |
-| **Sharpe Ratio** | 0.77 | **0.79** | 0.51 |
-| **Max Drawdown** | −18.8% | **−18.0%** | −37.8% |
+| Ann. Return | 4.46% | 4.38% | 6.65% |
+| **Sharpe Ratio** | 0.77 | **0.78** | 0.51 |
+| **Max Drawdown** | −18.8% | **−18.0%** | −37.9% |
 | **Calmar Ratio** | 0.23 | **0.24** | 0.17 |
 
 </div>
@@ -177,9 +177,9 @@ Optional dev tools: `pip install -e ".[dev]"`
 ```bash
 source .venv/bin/activate
 
-python main.py --experiment market --seed 42   # real data + bootstrap + attribution
-python main.py --experiment synthetic --seed 42
-python main.py --experiment all --seed 42
+python main.py --experiment market --seed 42 --save-figures true
+python main.py --experiment synthetic --seed 42 --save-figures true
+python main.py --experiment all --seed 42 --save-figures true
 ```
 
 | Flag | Effect |
@@ -188,12 +188,25 @@ python main.py --experiment all --seed 42
 | `--legacy-hrp` | Disable adaptive stack (EM-GMM + vanilla HRP baseline) |
 | `--minimal-crisis-hrp` | Crisis = classic HRP on shrunk cov only (no tail/CVaR) |
 
-**Extra scripts**
+### Full reproducibility bundle (all results)
 
 ```bash
+source .venv/bin/activate
+
+# 1) Main figures + tables
+python main.py --experiment all --seed 42 --save-figures true
+
+# 2) Synthetic Monte Carlo stability
 python scripts/run_synthetic_mc.py --start-seed 1 --end-seed 50
+
+# 3) Market seed-MC (GMM initialization sensitivity)
+python scripts/run_market_mc.py --start-seed 1 --end-seed 50
+
+# 4) Market block bootstrap inference
 python scripts/run_market_bootstrap.py --block-size 21 --n-bootstrap 1000
 ```
+
+Artifacts are saved in `figures/` and `data/`.
 
 ---
 
@@ -211,6 +224,7 @@ python scripts/run_market_bootstrap.py --block-size 21 --n-bootstrap 1000
 ## Known limitations
 
 - **Lag** after sharp V-recoveries (smoothing vs noise trade-off).
+- Frequent `ConvergenceWarning` from sklearn GMM may appear; runs still complete, but warning signals numerically hard windows. Consider higher `gmm_max_iter`, slightly larger `gmm_reg_covar`, or lower `max_regimes`.
 - **Zero transaction costs** in the default backtest.
 - **VIX / alt features** not wired in the default loader (extension point).
 - **yfinance** data quality / survivorship depends on Yahoo.

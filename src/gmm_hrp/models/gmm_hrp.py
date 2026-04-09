@@ -23,7 +23,10 @@ class GMMHRP:
 
     - Variational Bayesian GMM (ELBO) with Dirichlet-process prior on component weights.
     - Posterior crisis probability smoothed by a causal 1-D Kalman filter on logit probability.
-    - Schmitt-trigger hysteresis on crisis state to curb weight whipsaw.
+    - Schmitt-trigger hysteresis on crisis state to curb weight whipsaw; optional
+      ``min_crisis_duration`` requires ``p_smooth`` to stay at/above ``crisis_enter_thr``
+      for that many consecutive days before entering crisis (filters 1-day spikes).
+      ``min_calm_reentry_days`` adds a cooldown in calm state before re-entry is allowed.
     - **Calm (hysteresis off):** same construction as benchmark HRP (sample covariance,
       correlation distance, single linkage, variance bisection).
     - **Crisis (hysteresis on):** dynamic shrunk covariance; by default tail-dependence +
@@ -35,7 +38,7 @@ class GMMHRP:
     - In hysteresis **crisis**, covariance shrink uses at least ``crisis_cov_intensity_floor``
       so defence does not collapse when smoothed p is already mid-range (tail-risk).
     - **Lag control:** higher ``crisis_exit_thr`` leaves crisis state sooner as smoothed p falls;
-      lower ``crisis_enter_thr`` enters slightly earlier; Kalman tuned for faster tracking of p.
+      lower ``crisis_enter_thr`` enters slightly earlier; larger ``kalman_obs_var`` smooths p vs. raw GMM noise.
     - **Vol calm gate:** while in crisis, if short-horizon cross-sectional vol falls below
       ``vol_calm_max_ratio`` times the typical level in the prior year, hysteresis exits
       immediately (reduces ``p``/Kalman stickiness after stress).
@@ -65,9 +68,12 @@ class GMMHRP:
     gmm_reg_covar: float = 1e-4
     gmm_n_init: int = 10
     kalman_process_var: float = 0.032
-    kalman_obs_var: float = 0.06
-    crisis_enter_thr: float = 0.58
-    crisis_exit_thr: float = 0.48
+    kalman_obs_var: float = 0.24
+    crisis_enter_thr: float = 0.82
+    crisis_exit_thr: float = 0.52
+    min_crisis_duration: int = 10
+    min_calm_reentry_days: int = 20
+    min_crisis_segment_days: int = 4
     shrink_method: str = "ledoit_wolf"
     crisis_shrink_boost: float = 1.05
     turnover_epsilon: float = 0.015
@@ -79,12 +85,18 @@ class GMMHRP:
     vol_calm_gate: bool = True
     vol_gate_short: int = 21
     vol_gate_long: int = 252
-    vol_calm_max_ratio: float = 0.72
+    vol_calm_max_ratio: float = 0.82
 
     _hrp_bench: HRP = field(init=False, repr=False)
     _hrp_adaptive: InstitutionalHRP = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
+        if int(self.min_crisis_duration) < 1:
+            raise ValueError("min_crisis_duration must be >= 1")
+        if int(self.min_calm_reentry_days) < 0:
+            raise ValueError("min_calm_reentry_days must be >= 0")
+        if int(self.min_crisis_segment_days) < 1:
+            raise ValueError("min_crisis_segment_days must be >= 1")
         self._hrp_bench = HRP(method="single")
         self._hrp_adaptive = InstitutionalHRP(
             linkage_method="single",
@@ -142,6 +154,27 @@ class GMMHRP:
         p = float(np.clip(p_smoothed, 0.0, 1.0))
         return float(min(1.0, max(p, self.crisis_cov_intensity_floor)))
 
+    def _enforce_min_crisis_segment_days(self, flags: list[bool]) -> list[bool]:
+        """Drop crisis runs shorter than ``min_crisis_segment_days`` as noise."""
+        min_len = max(1, int(self.min_crisis_segment_days))
+        if min_len <= 1 or not flags:
+            return flags
+        out = flags.copy()
+        i = 0
+        n = len(out)
+        while i < n:
+            if not out[i]:
+                i += 1
+                continue
+            j = i
+            while j < n and out[j]:
+                j += 1
+            if (j - i) < min_len:
+                for k in range(i, j):
+                    out[k] = False
+            i = j
+        return out
+
     def _vol_calm_gate_trigger(self, returns: pd.DataFrame, end_ix: int) -> bool:
         """True if recent cross-sectional vol is low vs trailing-year typical (exit crisis fast)."""
         if end_ix < self.vol_gate_short or not self.vol_calm_gate:
@@ -184,6 +217,10 @@ class GMMHRP:
 
         last_refit_i = -1
         crisis_active = False
+        enter_streak = 0
+        need_enter = max(1, int(self.min_crisis_duration))
+        reentry_cooldown = max(0, int(self.min_calm_reentry_days))
+        calm_days_since_exit = reentry_cooldown
 
         for i in range(min_i, n):
             if last_refit_i < 0 or (i - last_refit_i) >= self.gmm_refit_freq_bdays:
@@ -196,7 +233,8 @@ class GMMHRP:
                     detector.fit(returns.iloc[:i])
                 last_refit_i = i
 
-            p_raw = detector.predict_crisis_prob_last_row(returns.iloc[: i + 1])
+            # Signal for day i must use information only up to day i-1 (no look-ahead).
+            p_raw = detector.predict_crisis_prob_last_row(returns.iloc[:i])
             idx_out.append(returns.index[i])
             raw_vals.append(p_raw)
 
@@ -212,13 +250,24 @@ class GMMHRP:
                 vol_exit = self._vol_calm_gate_trigger(returns, i)
                 if p_smooth <= self.crisis_exit_thr or vol_exit:
                     new_active = False
-            elif p_smooth >= self.crisis_enter_thr:
-                new_active = True
+            else:
+                calm_days_since_exit += 1
+                if calm_days_since_exit >= reentry_cooldown and p_smooth >= self.crisis_enter_thr:
+                    enter_streak += 1
+                    if enter_streak >= need_enter:
+                        new_active = True
+                else:
+                    enter_streak = 0
 
             if new_active != crisis_active:
                 kf.reset()
                 p_smooth = kf.update(p_raw)
                 crisis_active = new_active
+                if crisis_active:
+                    calm_days_since_exit = 0
+                else:
+                    calm_days_since_exit = 0
+                    enter_streak = 0
             else:
                 crisis_active = new_active
 
@@ -231,6 +280,7 @@ class GMMHRP:
             if self.adaptive_layers
             else None
         )
+        crisis_flags = self._enforce_min_crisis_segment_days(crisis_flags)
         crisis_mask_partial = pd.Series(crisis_flags, index=idx_out, dtype=bool, name="crisis_active")
         out = smooth_s if smooth_s is not None else raw_s
         return out, raw_s if self.adaptive_layers else None, crisis_mask_partial

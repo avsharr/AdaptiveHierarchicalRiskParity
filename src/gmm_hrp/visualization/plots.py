@@ -86,6 +86,7 @@ def plot_market_experiment(
     crisis_periods: list[tuple[pd.Timestamp, pd.Timestamp]],
     ew_ret: pd.Series | None = None,
     crisis_thr: float = 0.55,
+    crisis_exit_thr: float | None = None,
     save_path: str | None = "figures/market_experiment.png",
 ) -> None:
     """Plot cumulative returns, drawdown, and regime probability for market data."""
@@ -114,10 +115,21 @@ def plot_market_experiment(
     axes[1].set_title("Drawdown Curve")
     axes[1].legend()
 
-    axes[2].plot(p_crisis, color="purple", label="P(Crisis)")
-    axes[2].axhline(crisis_thr, color="black", linestyle="--", linewidth=1.0, label="Crisis Threshold")
+    axes[2].plot(p_crisis, color="purple", label="P(Crisis) smoothed")
+    axes[2].axhline(
+        crisis_thr, color="darkred", linestyle="--", linewidth=1.2, label="Enter (hysteresis)"
+    )
+    if crisis_exit_thr is not None:
+        axes[2].axhline(
+            crisis_exit_thr,
+            color="steelblue",
+            linestyle=":",
+            linewidth=1.2,
+            label="Exit (hysteresis)",
+        )
     for start, end in crisis_periods:
         axes[2].axvspan(start, end, color="red", alpha=0.12)
+    axes[2].set_ylim(0.0, 1.02)
     axes[2].set_title("Regime Probability")
     axes[2].legend()
 

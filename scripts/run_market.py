@@ -132,6 +132,7 @@ def run_market_experiment(
             crisis_periods,
             ew_ret=ew_ret,
             crisis_thr=model.crisis_enter_thr if adaptive_layers else model.crisis_thr,
+            crisis_exit_thr=model.crisis_exit_thr if adaptive_layers else None,
         )
         det_plot = model._make_regime_detector()
         if model.gmm_fit_history_bdays is not None:

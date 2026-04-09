@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 from sklearn.mixture import BayesianGaussianMixture
+from sklearn.preprocessing import StandardScaler
 
 from .regime_features import ew_price_vs_long_ma, rolling_portfolio_drawdown
 
@@ -42,9 +43,11 @@ class BayesianGMMRegimeDetector:
     )
     elbo_: float = field(init=False, default=0.0)
     crisis_mask_: np.ndarray = field(init=False)
+    scaler_: StandardScaler = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         self.model = self._new_model(seed=self.random_state)
+        self.scaler_ = StandardScaler()
         self.crisis_mask_ = np.ones(self.max_components, dtype=bool)
 
     def _new_model(self, seed: int) -> BayesianGaussianMixture:
@@ -79,6 +82,39 @@ class BayesianGMMRegimeDetector:
         ).dropna()
         return features
 
+    def _infer_crisis_mask(self, x_raw: np.ndarray, x_scaled: np.ndarray) -> np.ndarray:
+        """Map mixture components to crisis/non-crisis using raw feature profiles."""
+        probs = self.model.predict_proba(x_scaled)
+        w = self.model.weights_
+        active = w >= self.min_weight
+        if not np.any(active):
+            active = np.ones_like(w, dtype=bool)
+
+        vol_idx = self.feature_columns_.index("vol")
+        corr_idx = self.feature_columns_.index("mean_corr")
+        dd_idx = self.feature_columns_.index("roll_dd")
+
+        scores = np.full(self.max_components, -np.inf, dtype=float)
+        eps = 1e-12
+        for k in range(self.max_components):
+            wk = probs[:, k]
+            sw = float(np.sum(wk))
+            if sw <= eps:
+                continue
+            vol_k = float(np.sum(wk * x_raw[:, vol_idx]) / sw)
+            corr_k = float(np.sum(wk * x_raw[:, corr_idx]) / sw)
+            dd_k = float(np.sum(wk * x_raw[:, dd_idx]) / sw)
+            # Higher vol/corr and deeper drawdown => more crisis-like
+            scores[k] = vol_k + 0.6 * corr_k + 0.8 * max(0.0, -dd_k)
+
+        thr = float(np.median(scores[active]))
+        crisis_mask = active & (scores >= thr)
+        if not np.any(crisis_mask):
+            k = int(np.argmax(np.where(active, scores, -np.inf)))
+            crisis_mask = np.zeros_like(active, dtype=bool)
+            crisis_mask[k] = True
+        return crisis_mask
+
     def fit(
         self,
         returns: pd.DataFrame,
@@ -93,7 +129,9 @@ class BayesianGMMRegimeDetector:
         features = self._build_features(returns)
         if max_train_rows is not None and len(features) > int(max_train_rows):
             features = features.iloc[-int(max_train_rows) :]
-        x = features.values
+        x_raw = features.values
+        self.scaler_ = StandardScaler()
+        x = self.scaler_.fit_transform(x_raw)
         base_seed = int(self.random_state) if isinstance(self.random_state, int) else 42
         n_try = max(1, int(self.n_init))
         best_lb = -np.inf
@@ -110,24 +148,13 @@ class BayesianGMMRegimeDetector:
         self.model = best_model
         self.elbo_ = best_lb
 
-        w = self.model.weights_
-        active = w >= self.min_weight
-        if not np.any(active):
-            active = np.ones_like(w, dtype=bool)
-
-        vol_idx = self.feature_columns_.index("vol")
-        vol_means = self.model.means_[:, vol_idx]
-        thr = float(np.median(vol_means[active]))
-        self.crisis_mask_ = active & (vol_means >= thr)
-        if not np.any(self.crisis_mask_):
-            k = int(np.argmax(vol_means * active.astype(float)))
-            self.crisis_mask_ = np.zeros_like(active, dtype=bool)
-            self.crisis_mask_[k] = True
+        self.crisis_mask_ = self._infer_crisis_mask(x_raw, x)
 
     def crisis_probability(self, returns: pd.DataFrame) -> pd.Series:
         """Posterior mass on crisis-tagged components at each date."""
         features = self._build_features(returns)
-        probs = self.model.predict_proba(features.values)
+        x = self.scaler_.transform(features.values)
+        probs = self.model.predict_proba(x)
         p = probs[:, self.crisis_mask_].sum(axis=1)
         return pd.Series(p, index=features.index, name="p_crisis")
 
@@ -136,6 +163,6 @@ class BayesianGMMRegimeDetector:
         features = self._build_features(returns)
         if features.empty:
             return float("nan")
-        last = features.iloc[[-1]].values
+        last = self.scaler_.transform(features.iloc[[-1]].values)
         probs = self.model.predict_proba(last)[0]
         return float(probs[self.crisis_mask_].sum())
